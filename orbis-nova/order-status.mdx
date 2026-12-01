@@ -11,7 +11,7 @@ noindex: true
 | `SHIPPED` | With the courier |
 | `OUT_FOR_DELIVERY` | Out for delivery today |
 | `DELIVERED` | Delivered. `deliveredAt` is set |
-| `CANCELLATION_REQUESTED` | You cancelled and we are waiting for the courier to confirm. The order will not be delivered. It becomes `CANCELLED` |
+| `CANCELLATION_REQUESTED` | You cancelled. Waiting for the courier to confirm; it becomes `CANCELLED` |
 | `CANCELLED` | Cancelled by you or us, or returned to us by the courier. `cancelledAt` is set |
 
 Shipment `status` values: `PENDING`, `BOOKED`, `PICKED_UP`, `IN_TRANSIT`, `OUT_FOR_DELIVERY`, `DELIVERED`, `DELIVERY_FAILED`, `RTO`, `RETURNED`, `CANCELLATION_PENDING`, `CANCELLED`, `ERROR`.

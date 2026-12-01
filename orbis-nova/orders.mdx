@@ -275,39 +275,23 @@ curl -X POST "$KEYSTONE_API/partner/orders/ONPL145600/cancel" \
   -H "x-api-key: $KEYSTONE_API_KEY"
 ```
 
-Cancel with the `partnerOrderRef` you booked the order with. Send no body. You can cancel until the order is out for delivery:
+Use the `partnerOrderRef` you booked the order with. Send no body. You can cancel until the order is out for delivery.
 
-| Where the order is | What happens |
+| When you cancel | `status` in the response |
 | --- | --- |
-| Not yet booked with the courier | The order is cancelled at once. The response shows `status: "CANCELLED"` |
-| Booked with the courier, not yet picked up | We ask the courier to cancel the booking. The response shows `status: "CANCELLATION_REQUESTED"` until the courier confirms, then `CANCELLED` |
-| Picked up or in transit | The courier returns the parcel to us. The order shows `status: "CANCELLED"` at once, and the shipment shows `RTO`, then `RETURNED` when it reaches us |
+| Before the courier booking | `CANCELLED` |
+| After the courier booking, before pickup | `CANCELLATION_REQUESTED`, then `CANCELLED` once the courier confirms |
+| After pickup | `CANCELLED`. The parcel comes back to us: the shipment shows `RTO`, then `RETURNED` |
 
-**Cancellation requested.** Once you cancel, the order is never shipped to your customer. If the courier is slow to confirm or refuses, we resolve it with them. The order stays `CANCELLATION_REQUESTED` until then and becomes `CANCELLED` when it is done. It does not go back to its earlier status.
+`CANCELLATION_REQUESTED` means the order will not be delivered. Poll [Get an order](#get-an-order) until it is `CANCELLED`.
 
-```json
-{
-  "statusCode": 200,
-  "message": "Success",
-  "data": {
-    "orderNumber": "KS-20261117-718BFE60FE",
-    "partnerOrderRef": "ONPL145600",
-    "status": "CANCELLATION_REQUESTED"
-  }
-}
-```
-
-The example shows only some fields. Poll [Get an order](#get-an-order) or [order updates](/orbis-nova/order-updates) until `status` is `CANCELLED`. Most cancellations confirm within a minute.
-
-**Retries are safe.** Sending the same cancel again returns the current result and changes nothing.
-
-**Refunds.** We do not refund your customer. Refund them yourself.
+Sending the same cancel again is safe. We do not refund your customer.
 
 | HTTP | `code` | Meaning |
 | --- | --- | --- |
 | `404` | `PARTNER_ORDER_NOT_FOUND` | No order with this `partnerOrderRef` on your account |
-| `409` | `ORDER_OUT_FOR_DELIVERY` | The order is out for delivery. It can no longer be cancelled |
-| `409` | `ORDER_ALREADY_DELIVERED` | The order was delivered. See [Returns](/orbis-nova/order-status#returns) |
-| `409` | `ORDER_RETURNED` | The order is already returned or on its way back to us |
-| `409` | `COURIER_CANCEL_UNAVAILABLE` | We cannot cancel with the courier right now. Retry later or contact us with the order number |
-| `409` | `COURIER_CANCEL_PENDING` | Another cancellation of this order is in progress. Retry shortly |
+| `409` | `ORDER_OUT_FOR_DELIVERY` | Out for delivery. Too late to cancel |
+| `409` | `ORDER_ALREADY_DELIVERED` | Delivered. Use [Returns](/orbis-nova/order-status#returns) |
+| `409` | `ORDER_RETURNED` | Already returned or on its way back |
+| `409` | `COURIER_CANCEL_UNAVAILABLE` | Courier not reachable. Retry later |
+| `409` | `COURIER_CANCEL_PENDING` | Another cancel is in progress. Retry shortly |
