@@ -11,11 +11,12 @@ noindex: true
 | `SHIPPED` | With the courier |
 | `OUT_FOR_DELIVERY` | Out for delivery today |
 | `DELIVERED` | Delivered. `deliveredAt` is set |
+| `CANCELLATION_REQUESTED` | You cancelled. Waiting for the courier to confirm; it becomes `CANCELLED` |
 | `CANCELLED` | Cancelled by you or us, or returned to us by the courier. `cancelledAt` is set |
 
 Shipment `status` values: `PENDING`, `BOOKED`, `PICKED_UP`, `IN_TRANSIT`, `OUT_FOR_DELIVERY`, `DELIVERED`, `DELIVERY_FAILED`, `RTO`, `RETURNED`, `CANCELLATION_PENDING`, `CANCELLED`, `ERROR`.
 
-**Returned to origin (RTO).** If the courier cannot deliver and returns the parcel, the order becomes `CANCELLED` and the shipment shows `RTO`, then `RETURNED` when it reaches us. The stock goes back into our inventory.
+**Returned to origin (RTO).** If the courier cannot deliver and returns the parcel, or you [cancel](/orbis-nova/orders#cancel-an-order) after pickup, the order becomes `CANCELLED` and the shipment shows `RTO`, then `RETURNED` when it reaches us. The stock goes back into our inventory.
 
 **Invoices and refunds.** You invoice your customer and handle any refund to them. We do not send invoices or refunds for these orders.
 
