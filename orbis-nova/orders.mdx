@@ -283,15 +283,6 @@ Use the `partnerOrderRef` you booked the order with. Send no body. You can cance
 | After the courier booking, before pickup | `CANCELLATION_REQUESTED`, then `CANCELLED` once the courier confirms |
 | After pickup | `CANCELLED`. The parcel comes back to us: the shipment shows `RTO`, then `RETURNED` |
 
-`CANCELLATION_REQUESTED` means the order will not be delivered. Poll [Get an order](#get-an-order) until it is `CANCELLED`.
+`CANCELLATION_REQUESTED` means the order will not be delivered.
 
 Sending the same cancel again is safe. We do not refund your customer.
-
-| HTTP | `code` | Meaning |
-| --- | --- | --- |
-| `404` | `PARTNER_ORDER_NOT_FOUND` | No order with this `partnerOrderRef` on your account |
-| `409` | `ORDER_OUT_FOR_DELIVERY` | Out for delivery. Too late to cancel |
-| `409` | `ORDER_ALREADY_DELIVERED` | Delivered. Use [Returns](/orbis-nova/order-status#returns) |
-| `409` | `ORDER_RETURNED` | Already returned or on its way back |
-| `409` | `COURIER_CANCEL_UNAVAILABLE` | Courier not reachable. Retry later |
-| `409` | `COURIER_CANCEL_PENDING` | Another cancel is in progress. Retry shortly |
