@@ -275,6 +275,41 @@ curl -X POST "$KEYSTONE_API/partner/orders/ONPL145600/cancel" \
   -H "x-api-key: $KEYSTONE_API_KEY"
 ```
 
-You can cancel while the order is `CONFIRMED` and our warehouse has not started picking it. The response is the order with `status: "CANCELLED"`. Cancelling an order that is already cancelled returns it again.
+Cancel with the `partnerOrderRef` you booked the order with. Send no body. You can cancel until the order is out for delivery:
 
-After picking starts, cancel returns `409` with `Partner order has already entered warehouse processing`. Contact us with the order number to stop it.
+| Where the order is | What happens |
+| --- | --- |
+| Not yet booked with the courier | The order is cancelled at once. The response shows `status: "CANCELLED"` |
+| Booked with the courier, not yet picked up | We cancel the courier booking first. Once the courier confirms, the response shows `status: "CANCELLED"` |
+| Picked up or in transit | The courier returns the parcel to us. The order shows `status: "CANCELLED"` at once, and the shipment shows `RTO`, then `RETURNED` when it reaches us |
+
+**When the courier has not confirmed yet.** You get `200` with the order's current status and `cancellation`:
+
+```json
+{
+  "statusCode": 200,
+  "message": "Success",
+  "data": {
+    "orderNumber": "KS-20261117-718BFE60FE",
+    "partnerOrderRef": "ONPL145600",
+    "status": "CONFIRMED",
+    "cancellation": { "state": "PENDING_COURIER" }
+  }
+}
+```
+
+The example shows only some fields. Poll [Get an order](#get-an-order) until `status` is `CANCELLED`. If the courier refuses, `cancellation` becomes `{ "state": "REJECTED", "code": "COURIER_CANCEL_REJECTED" }`, the order ships as normal, and you can try to cancel again. `cancellation` is left out when no cancellation is waiting or refused.
+
+**Retries are safe.** Sending the same cancel again returns the current result and changes nothing.
+
+**Refunds.** We do not refund your customer. Refund them yourself.
+
+| HTTP | `code` | Meaning |
+| --- | --- | --- |
+| `404` | `PARTNER_ORDER_NOT_FOUND` | No order with this `partnerOrderRef` on your account |
+| `409` | `ORDER_OUT_FOR_DELIVERY` | The order is out for delivery. It can no longer be cancelled |
+| `409` | `ORDER_ALREADY_DELIVERED` | The order was delivered. See [Returns](/orbis-nova/order-status#returns) |
+| `409` | `ORDER_RETURNED` | The order is already returned or on its way back to us |
+| `409` | `COURIER_CANCEL_REJECTED` | The courier refused the cancellation. The order ships as normal |
+| `409` | `COURIER_CANCEL_UNAVAILABLE` | We cannot cancel with the courier right now. Retry later or contact us with the order number |
+| `409` | `COURIER_CANCEL_PENDING` | Another cancellation of this order is in progress. Retry shortly |
