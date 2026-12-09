@@ -30,6 +30,74 @@ Send `x-idempotency-key` when creating an order or initiating a payment, and reu
 `{orderId}` in every endpoint on this page accepts either the order `id` (for example `cmr928rlh000702s6a4yh7rls`) or the `orderNumber` (for example `KS-20260706-8DEACA50C6`). Both are returned by [Create order](#create-order), so you can store just the `orderNumber`.
 </Note>
 
+## Check shipment split
+
+Check how a cart splits into parcels before checkout. Callable with a Partner API key (before sign-in) or a Customer access token.
+
+| Method | Endpoint | Auth |
+| --- | --- | --- |
+| `POST` | `/orders/shipment-plan` | Partner API key, or Customer access token + `x-partner-id` |
+
+Request:
+
+```bash
+curl -X POST https://dev-api.keystonecommerce.in/api/v1/orders/shipment-plan \
+  -H "Authorization: Bearer <access_token>" \
+  -H "x-partner-id: <partner_id>" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "items": [
+      { "productId": "cmtu38juh001k02s63mol51jy", "quantity": 1 },
+      { "productId": "cmtu38kq9002l02s6preinyp2", "quantity": 1 }
+    ]
+  }'
+```
+
+Response:
+
+```json
+{
+  "statusCode": 200,
+  "message": "Success",
+  "data": {
+    "shipmentCount": 2,
+    "shipments": [
+      {
+        "key": "shipment-1",
+        "index": 1,
+        "items": [
+          {
+            "productId": "cmtu38juh001k02s63mol51jy",
+            "productVariantId": null,
+            "quantity": 1,
+            "unitPrice": "120.00",
+            "lineTotal": "120.00"
+          }
+        ],
+        "itemsTotal": "120.00",
+        "deliveryMethods": ["STANDARD"]
+      },
+      {
+        "key": "shipment-2",
+        "index": 2,
+        "items": [
+          {
+            "productId": "cmtu38kq9002l02s6preinyp2",
+            "productVariantId": null,
+            "quantity": 1,
+            "unitPrice": "122.00",
+            "lineTotal": "122.00"
+          }
+        ],
+        "itemsTotal": "122.00",
+        "deliveryMethods": ["STANDARD"]
+      }
+    ],
+    "unavailableItems": []
+  }
+}
+```
+
 ## Check shipping serviceability
 
 Check delivery methods and payment options for a cart before checkout.
@@ -104,7 +172,7 @@ Response:
 }
 ```
 
-Send `productVariantId` for products with variants. `items` accepts up to 100 entries.
+Send `productVariantId` for products with variants. `items` accepts up to 100 entries. When a cart splits across multiple parcels, the response also includes `fulfillmentPlan` with each shipment's `items` and `availableDeliveryMethods` (`EXPRESS` requires at least one warehouse-fulfilled item).
 
 ## Get delivery quote
 
@@ -641,15 +709,144 @@ Use the order `status` for the main progress bar.
 | `CANCELLED` | Cancelled, or returned to us by the courier |
 | `READY_FOR_PICKUP`, `PICKED_UP` | Store pickup orders only |
 
+### Multiple shipments and partial delivery
+
+An order can ship in multiple parcels (`fulfillments[]`) that move and deliver independently, so an order can be **partially shipped** or **partially delivered**.
+
+- Top-level `status` reflects the **slowest active parcel** and becomes `DELIVERED` only when every non-cancelled parcel is delivered.
+- Use `fulfillmentProgress` for the overall multi-parcel state and COD totals.
+- Use each entry in `fulfillments[]` for per-parcel status, item mapping (`items[].orderItemId`), courier details, and COD due on delivery (`payOnDelivery`).
+
+| `fulfillmentProgress.outcome` | Meaning |
+| --- | --- |
+| `PREPARING` | No parcel has shipped yet |
+| `PARTIALLY_SHIPPED` | At least one parcel shipped; others are still preparing |
+| `SHIPPED` | All active parcels have shipped; none delivered yet |
+| `PARTIALLY_DELIVERED` | At least one parcel is delivered; others are still in progress |
+| `DELIVERED` | Every parcel is delivered |
+| `COMPLETED_WITH_EXCEPTIONS` | All parcels are terminal, with at least one delivered and one cancelled or returned |
+
+Example `GET /orders/KS-20261210-AAAA58C324` when Shipment 2 is delivered and Shipment 1 is still preparing (shortened to relevant fields):
+
+```json
+{
+  "statusCode": 200,
+  "message": "Success",
+  "data": {
+    "id": "cmxgkrwom003402s6vgdg6trr",
+    "orderNumber": "KS-20261210-AAAA58C324",
+    "status": "CONFIRMED",
+    "paymentMode": "COD",
+    "totalAmount": "352",
+    "activeTotalAmount": "352.00",
+    "codAmountDue": "200.00",
+    "fulfillmentProgress": {
+      "total": 2,
+      "active": 2,
+      "shipped": 1,
+      "delivered": 1,
+      "cancelled": 0,
+      "returned": 0,
+      "complete": false,
+      "outcome": "PARTIALLY_DELIVERED",
+      "codDue": 200,
+      "codCollected": 152
+    },
+    "items": [
+      {
+        "id": "cmxgkrwqt003502s6ma0m5zxl",
+        "productId": "cmtyabmqt003c02s6vrm6kiwm",
+        "productName": "Wildplay Musk Hanging Car Car Freshener Diffuser Hanging Car Air Freshener (10 ml)",
+        "quantity": 1,
+        "unitPrice": "170",
+        "totalPrice": "170"
+      },
+      {
+        "id": "cmxgkrwqt003602s65wurecxz",
+        "productId": "cmtu38kq9002l02s6preinyp2",
+        "productName": "Ui Soft Series UiAC 8469 Aux Cable - Gold",
+        "quantity": 1,
+        "unitPrice": "122",
+        "totalPrice": "122"
+      }
+    ],
+    "fulfillments": [
+      {
+        "id": "cmxgkrwuh003702s6zryapzbc",
+        "label": "Shipment 1",
+        "status": "ASSIGNED",
+        "progressStatus": "PREPARING",
+        "deliveryMethod": "STANDARD",
+        "deliveryStatus": null,
+        "deliveredAt": null,
+        "items": [
+          {
+            "orderItemId": "cmxgkrwqt003502s6ma0m5zxl",
+            "quantity": 1
+          }
+        ],
+        "charges": {
+          "delivery": "15.00",
+          "cod": "15.00",
+          "total": "30.00"
+        },
+        "payOnDelivery": "200.00",
+        "codCollectedAmount": null,
+        "shipment": null,
+        "shipping": null
+      },
+      {
+        "id": "cmxgkrwv9003902s6rukld7gc",
+        "label": "Shipment 2",
+        "status": "DELIVERED",
+        "progressStatus": "DELIVERED",
+        "deliveryMethod": "STANDARD",
+        "deliveryStatus": "DELIVERED",
+        "deliveredAt": "2026-12-09T20:23:02.594Z",
+        "items": [
+          {
+            "orderItemId": "cmxgkrwqt003602s65wurecxz",
+            "quantity": 1
+          }
+        ],
+        "charges": {
+          "delivery": "15.00",
+          "cod": "15.00",
+          "total": "30.00"
+        },
+        "payOnDelivery": null,
+        "codCollectedAmount": "152.00",
+        "shipment": null,
+        "shipping": {
+          "awbNumber": "DLV20261210004",
+          "trackingUrl": "https://www.delhivery.com/track/package/DLV20261210004",
+          "courierName": "Delhivery"
+        }
+      }
+    ]
+  }
+}
+```
+
 ### Fulfillments
 
-An order can ship in more than one parcel, so `fulfillments` is an array with one entry per parcel.
+Each entry in `fulfillments` represents one parcel.
 
 | Field | Notes |
 | --- | --- |
-| `status` | Warehouse stage: `AWAITING_PAYMENT`, `ASSIGNED`, `PICKING`, `PACKING`, `PACKED`, `READY_TO_SHIP`, `HANDED_OVER`, `OUT_FOR_DELIVERY`, `DELIVERED` or `CANCELLED`. Store pickup orders use `READY_FOR_PICKUP` and `COLLECTED` |
+| `id`, `label` | Parcel ID and display label (`Shipment 1`, `Shipment 2`, ...) |
+| `status` | Fulfillment stage: `AWAITING_PAYMENT`, `ASSIGNED`, `PICKING`, `PACKING`, `PACKED`, `READY_TO_SHIP`, `HANDED_OVER`, `OUT_FOR_DELIVERY`, `DELIVERED` or `CANCELLED`. Store pickup orders use `READY_FOR_PICKUP` and `COLLECTED` |
+| `progressStatus` | Normalized parcel stage: `PREPARING`, `PACKED`, `SHIPPED`, `OUT_FOR_DELIVERY`, `DELIVERED`, `CANCELLED` or `RETURNED` |
+| `items` | Items in this parcel: `[{ orderItemId, quantity }]` |
+| `charges` | This parcel's share of `delivery`, `cod`, and `total` charges |
+| `payOnDelivery` | Cash the courier still collects for this parcel (`null` once delivered, cancelled, or prepaid) |
+| `codCollectedAmount` | Cash collected for this parcel upon delivery (`null` until collected) |
 | `events` | Warehouse stage history, newest first, up to 20 entries. Each entry has `fromStatus`, `toStatus` and `createdAt` |
-| `shipment` | The current courier shipment. `null` until a courier is booked |
+| `shipment` | Keystone-booked courier shipment with live `trackingEvents`, or `null` |
+| `shipping` | Direct courier details (`courierName`, `awbNumber`, `trackingUrl`) when shipped outside Keystone's courier integration, or `null` |
+| `deliveredAt` | Timestamp when this parcel was delivered, or `null` |
+| `cancellationPending` | `true` while a courier cancellation is awaiting confirmation |
+| `refund` | Parcel refund breakdown (`status`, `amount`, `walletCashAmount`, `gatewayRefundAmount`, `chargesKept`) when cancelled/returned, or `null` |
 
 ### Shipment
 
@@ -669,7 +866,7 @@ If the courier cannot deliver and returns the parcel, the shipment shows `RTO`, 
 
 ## List order invoices
 
-Returns the invoices for an order. Orders can have a `PRODUCT` invoice and a `DELIVERY` invoice.
+Returns the invoices for an order. Multi-parcel orders emit one `PRODUCT` (and `DELIVERY`, when charged) invoice per shipment, identified by `id` and `fulfillmentId`.
 
 | Method | Endpoint | Auth |
 | --- | --- | --- |
@@ -678,7 +875,7 @@ Returns the invoices for an order. Orders can have a `PRODUCT` invoice and a `DE
 Request:
 
 ```bash
-curl https://dev-api.keystonecommerce.in/api/v1/orders/cmr928rlh000702s6a4yh7rls/invoices \
+curl https://dev-api.keystonecommerce.in/api/v1/orders/cmxgkftx4000t02s6rhllq0qs/invoices \
   -H "Authorization: Bearer <access_token>" \
   -H "x-partner-id: <partner_id>"
 ```
@@ -691,13 +888,52 @@ Response:
   "message": "Success",
   "data": [
     {
+      "id": "cmxgkfvos001c02s658loa7ql",
       "type": "PRODUCT",
-      "invoiceNumber": "INV-2026-000123",
-      "invoiceDate": "2026-07-06T10:00:00.000Z",
-      "amount": "1019",
+      "fulfillmentId": "cmxgkfu5p001002s6b5wo6hgj",
+      "invoiceNumber": "KC/26-27/191",
+      "invoiceDate": "2026-12-09T20:13:36.729Z",
+      "amount": "120",
       "status": "SYNCED",
       "available": true,
-      "url": "/api/v1/orders/cmr928rlh000702s6a4yh7rls/invoices/PRODUCT/pdf"
+      "availabilityReason": null,
+      "url": "/api/v1/orders/cmxgkftx4000t02s6rhllq0qs/invoices/cmxgkfvos001c02s658loa7ql/pdf"
+    },
+    {
+      "id": "cmxgkfyla001f02s6csho1ixy",
+      "type": "PRODUCT",
+      "fulfillmentId": "cmxgkfu6g001202s6ni3gc8ca",
+      "invoiceNumber": "KC/26-27/192",
+      "invoiceDate": "2026-12-09T20:13:36.729Z",
+      "amount": "122",
+      "status": "SYNCED",
+      "available": true,
+      "availabilityReason": null,
+      "url": "/api/v1/orders/cmxgkftx4000t02s6rhllq0qs/invoices/cmxgkfyla001f02s6csho1ixy/pdf"
+    },
+    {
+      "id": "cmxgkg1gm001i02s650rgjlla",
+      "type": "DELIVERY",
+      "fulfillmentId": "cmxgkfu5p001002s6b5wo6hgj",
+      "invoiceNumber": "KC/26-27/193",
+      "invoiceDate": "2026-12-09T20:13:36.729Z",
+      "amount": "15",
+      "status": "SYNCED",
+      "available": true,
+      "availabilityReason": null,
+      "url": "/api/v1/orders/cmxgkftx4000t02s6rhllq0qs/invoices/cmxgkg1gm001i02s650rgjlla/pdf"
+    },
+    {
+      "id": "cmxgkg3bj001j02s68kre9kon",
+      "type": "DELIVERY",
+      "fulfillmentId": "cmxgkfu6g001202s6ni3gc8ca",
+      "invoiceNumber": "KC/26-27/194",
+      "invoiceDate": "2026-12-09T20:13:36.729Z",
+      "amount": "15",
+      "status": "SYNCED",
+      "available": true,
+      "availabilityReason": null,
+      "url": "/api/v1/orders/cmxgkftx4000t02s6rhllq0qs/invoices/cmxgkg3bj001j02s68kre9kon/pdf"
     }
   ]
 }
@@ -707,22 +943,243 @@ Response:
 
 ## Download order invoice
 
-Returns the invoice PDF. `type` is `PRODUCT` or `DELIVERY`.
+Returns the invoice PDF. Pass the invoice `id` from [List order invoices](#list-order-invoices) (or `PRODUCT` / `DELIVERY` on single-shipment orders).
 
 | Method | Endpoint | Auth |
 | --- | --- | --- |
-| `GET` | `/orders/{orderId}/invoices/{type}/pdf` | Partner API key + External user ID, or Customer access token + `x-partner-id` |
+| `GET` | `/orders/{orderId}/invoices/{invoiceId}/pdf` | Partner API key + External user ID, or Customer access token + `x-partner-id` |
 
 Request:
 
 ```bash
-curl https://dev-api.keystonecommerce.in/api/v1/orders/cmr928rlh000702s6a4yh7rls/invoices/PRODUCT/pdf \
+curl https://dev-api.keystonecommerce.in/api/v1/orders/cmxgkftx4000t02s6rhllq0qs/invoices/cmxgkfvos001c02s658loa7ql/pdf \
   -H "Authorization: Bearer <access_token>" \
   -H "x-partner-id: <partner_id>" \
   -o invoice.pdf
 ```
 
 The response is the PDF file with `Content-Type: application/pdf`, not a JSON envelope. The API returns `404` if the invoice is not ready.
+
+## Cancel items or a shipment
+
+Customers can cancel individual items, a single shipment, or the whole order. On partially delivered orders, undelivered shipments remain cancellable while delivered ones are refused.
+
+These endpoints require a **Customer access token + `x-partner-id`** and return the JSON payload directly without a `statusCode`/`data` envelope.
+
+| Method | Endpoint | Purpose |
+| --- | --- | --- |
+| `GET` | `/orders/{orderId}/cancel-options` | Check which shipments and items can be cancelled, and valid `reasons` |
+| `POST` | `/orders/{orderId}/cancel-preview` | Preview refund, Wallet Cash, COD adjustment, and any retained charges for selected `orderItemIds` |
+| `POST` | `/orders/{orderId}/cancel` | Execute the cancellation with a UUID `requestId` for idempotency |
+
+### Check cancel options
+
+```bash
+curl https://dev-api.keystonecommerce.in/api/v1/orders/cmxgkftx4000t02s6rhllq0qs/cancel-options \
+  -H "Authorization: Bearer <access_token>" \
+  -H "x-partner-id: <partner_id>"
+```
+
+Response when Shipment 1 is packed and Shipment 2 is already delivered:
+
+```json
+{
+  "orderId": "cmxgkftx4000t02s6rhllq0qs",
+  "cancellable": false,
+  "refusal": {
+    "code": "NOT_CANCELLABLE",
+    "message": "This cancellation is unavailable. Please contact us for help."
+  },
+  "reasons": [
+    { "code": "CHANGED_MIND", "label": "Changed my mind" },
+    { "code": "ORDERED_BY_MISTAKE", "label": "Ordered by mistake" },
+    { "code": "FOUND_CHEAPER", "label": "Found a better price" },
+    { "code": "TOO_SLOW", "label": "Delivery is taking too long" },
+    { "code": "OTHER", "label": "Other" }
+  ],
+  "inTransit": false,
+  "items": [
+    {
+      "orderItemId": "cmxgkftyy000u02s65a3z5uaj",
+      "fulfillmentId": "cmxgkfu5p001002s6b5wo6hgj",
+      "cancellable": true,
+      "refusal": null
+    },
+    {
+      "orderItemId": "cmxgkftyy000v02s6cvzikovb",
+      "fulfillmentId": "cmxgkfu6g001202s6ni3gc8ca",
+      "cancellable": false,
+      "refusal": {
+        "code": "NOT_CANCELLABLE",
+        "message": "This cancellation is unavailable. Please contact us for help."
+      }
+    }
+  ],
+  "shipments": [
+    {
+      "fulfillmentId": "cmxgkfu5p001002s6b5wo6hgj",
+      "index": 1,
+      "count": 2,
+      "stage": "PACKED",
+      "inTransit": false,
+      "cancellable": true,
+      "refusal": null
+    },
+    {
+      "fulfillmentId": "cmxgkfu6g001202s6ni3gc8ca",
+      "index": 2,
+      "count": 2,
+      "stage": "SHIPPED",
+      "inTransit": false,
+      "cancellable": false,
+      "refusal": {
+        "code": "NOT_CANCELLABLE",
+        "message": "This cancellation is unavailable. Please contact us for help."
+      }
+    }
+  ]
+}
+```
+
+### Preview cancellation
+
+```bash
+curl -X POST https://dev-api.keystonecommerce.in/api/v1/orders/cmxgkftx4000t02s6rhllq0qs/cancel-preview \
+  -H "Authorization: Bearer <access_token>" \
+  -H "x-partner-id: <partner_id>" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "orderItemIds": ["cmxgkftyy000u02s65a3z5uaj"]
+  }'
+```
+
+Response:
+
+```json
+{
+  "scope": "SHIPMENT",
+  "items": [
+    {
+      "orderItemId": "cmxgkftyy000u02s65a3z5uaj",
+      "name": "Adiyogi/Lord Shiva Idol",
+      "quantity": 1,
+      "amount": "120.00"
+    }
+  ],
+  "itemsAmount": "120.00",
+  "chargesRefunded": {
+    "delivery": "15.00",
+    "express": "0.00",
+    "cod": "0.00"
+  },
+  "kept": [],
+  "rewardPointsForfeited": null,
+  "refund": {
+    "total": "135.00",
+    "gateway": "0.00",
+    "walletCash": "135.00",
+    "gatewayMethod": null,
+    "gatewayEta": null
+  },
+  "cod": null,
+  "inTransit": false,
+  "refundTiming": "NOW"
+}
+```
+
+### Confirm cancellation
+
+```bash
+curl -X POST https://dev-api.keystonecommerce.in/api/v1/orders/cmxgkftx4000t02s6rhllq0qs/cancel \
+  -H "Authorization: Bearer <access_token>" \
+  -H "x-partner-id: <partner_id>" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "orderItemIds": ["cmxgkftyy000u02s65a3z5uaj"],
+    "reason": "CHANGED_MIND",
+    "requestId": "e9bc6647-87a2-445a-851a-d1f6e80e1019"
+  }'
+```
+
+Response:
+
+```json
+{
+  "cancellationId": "e9bc6647-87a2-445a-851a-d1f6e80e1019",
+  "scope": "SHIPMENT",
+  "refund": {
+    "total": "135.00",
+    "gateway": "0.00",
+    "gatewayEta": null,
+    "walletCash": "135.00",
+    "gatewayMethod": null
+  },
+  "cod": null,
+  "kept": [],
+  "refundTiming": "NOW",
+  "order": {
+    "id": "cmxgkftx4000t02s6rhllq0qs",
+    "orderNumber": "KS-20261210-306EEDE113",
+    "status": "DELIVERED",
+    "totalAmount": "272",
+    "cancelledItemsAmount": "120.00",
+    "fulfillmentType": "DELIVERY",
+    "paymentMode": "PREPAID",
+    "payment": {
+      "status": "CAPTURED",
+      "method": "WALLET"
+    },
+    "createdAt": "2026-12-09T20:13:36.729Z",
+    "cancelledAt": null,
+    "activeTotalAmount": "137.00",
+    "cancelledAmount": "135.00",
+    "codAmountDue": null,
+    "refundSummary": {
+      "completedAmount": 135,
+      "pendingAmount": 0,
+      "failedAmount": 0
+    },
+    "items": [
+      {
+        "id": "cmxgkftyy000u02s65a3z5uaj",
+        "productName": "Adiyogi/Lord Shiva Idol",
+        "quantity": 1,
+        "unitPrice": "120",
+        "totalPrice": "120",
+        "cancellation": {
+          "createdAt": "2026-12-09T20:17:02.414Z",
+          "cancelledAt": "2026-12-09T20:17:02.414Z",
+          "fulfillmentId": "cmxgkfu5p001002s6b5wo6hgj",
+          "by": "CUSTOMER",
+          "refundStatus": "REFUNDED"
+        }
+      },
+      {
+        "id": "cmxgkftyy000v02s6cvzikovb",
+        "productName": "Ui Soft Series UiAC 8469 Aux Cable - Gold",
+        "quantity": 1,
+        "unitPrice": "122",
+        "totalPrice": "122",
+        "cancellation": null
+      }
+    ],
+    "fulfillments": [
+      {
+        "id": "cmxgkfu5p001002s6b5wo6hgj",
+        "status": "CANCELLED",
+        "cancellationPending": false
+      },
+      {
+        "id": "cmxgkfu6g001202s6ni3gc8ca",
+        "status": "DELIVERED",
+        "cancellationPending": false
+      }
+    ]
+  }
+}
+```
+
+When all remaining active shipments are already delivered, cancelling the last undelivered shipment moves top-level `status` to `DELIVERED` and `fulfillmentProgress.outcome` to `COMPLETED_WITH_EXCEPTIONS`.
 
 ## Initiate payment
 

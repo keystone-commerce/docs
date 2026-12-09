@@ -258,7 +258,7 @@ Response:
 
 ## Create return request
 
-Returns require a delivered order. A prepaid order must also be paid; a COD order qualifies once it is delivered. Each requested quantity must not exceed the item's remaining returnable quantity.
+Returns require a delivered order or delivered shipment. A prepaid order must also be paid; a COD order qualifies once the parcel is delivered and its COD is collected. On multi-parcel orders, items in a delivered shipment can be returned without waiting for other shipments; undelivered items return `400`. Each requested quantity must not exceed the item's remaining returnable quantity.
 
 | Field | Required | Rules |
 | --- | --- | --- |
