@@ -23,28 +23,30 @@ Examples on this page use a Customer access token. With the Partner API key and 
 
 ## Evidence upload flow
 
-Upload support images and return evidence (images or videos) with signed URLs:
+Upload support and return evidence (images or videos) with signed URLs:
 
 1. Request signed URLs from Keystone.
 2. Upload each file with `PUT` to the returned `uploadUrl`, sending every header from `headers`.
 3. Send each returned `publicUrl` in `imageUrls` when creating the ticket, creating the return, or replying to a `NEEDS_INFO` return.
 
-Limits:
+Limits (same for both support tickets and return requests):
 
-| Limit | Support tickets | Return requests |
-| --- | --- | --- |
-| Max files per request | `5` | `5` |
-| Image types | `image/png`, `image/jpeg`, `image/webp`, `image/gif` | `image/png`, `image/jpeg`, `image/webp`, `image/gif` |
-| Max image size | `15 MB` (15,728,640 bytes) | `15 MB` (15,728,640 bytes) |
-| Video types | Not supported | `video/mp4`, `video/quicktime`, `video/webm` |
-| Max video size | Not supported | `50 MB` (52,428,800 bytes) |
-| Upload URL TTL | `15 minutes` | `15 minutes` |
+| Limit | Value |
+| --- | --- |
+| Max files per request | `5` |
+| Image types | `image/png`, `image/jpeg`, `image/webp`, `image/gif` |
+| Max image size | `15 MB` (15,728,640 bytes) |
+| Video types | `video/mp4`, `video/quicktime`, `video/webm` |
+| Max video size | `50 MB` (52,428,800 bytes) |
+| Upload URL TTL | `15 minutes` |
 
 Send each file's `sizeBytes` when you request upload URLs. Keystone refuses a declared size over the limit before signing.
 
-For return uploads, Keystone binds the signed URL to the size limit (`x-goog-content-length-range`) and create-only writes (`x-goog-if-generation-match: 0`). When you submit `imageUrls` on a return or reply, Keystone verifies that each `publicUrl` belongs to the uploading customer's return folder, is within the size limit, and matches the real file signature of its declared content type.
+For both support and return uploads, Keystone binds the signed URL to the size limit (`x-goog-content-length-range`) and create-only writes (`x-goog-if-generation-match: 0`). When you submit `imageUrls` on a ticket, return, or reply, Keystone verifies that each `publicUrl` belongs to the uploading customer's folder, is within its kind's size limit, and matches the real file signature of its declared content type.
 
 ## Create support upload URLs
+
+Support uploads accept images up to `15 MB` (`image/png`, `image/jpeg`, `image/webp`, `image/gif`) and videos up to `50 MB` (`video/mp4`, `video/quicktime`, `video/webm`).
 
 | Method | Endpoint | Auth |
 | --- | --- | --- |
@@ -62,6 +64,11 @@ curl -X POST https://dev-api.keystonecommerce.in/api/v1/support/uploads/signed-u
         "fileName": "damaged-package.jpg",
         "contentType": "image/jpeg",
         "sizeBytes": 102400
+      },
+      {
+        "fileName": "issue-clip.mp4",
+        "contentType": "video/mp4",
+        "sizeBytes": 12582912
       }
     ]
   }'
@@ -77,11 +84,28 @@ Response:
     {
       "fileName": "damaged-package.jpg",
       "objectName": "support/tickets/cmr928qjc000002s6nh2ufmo2/<generated-file-name>",
-      "uploadUrl": "<signed_upload_url>",
+      "uploadUrl": "<signed_image_upload_url>",
       "publicUrl": "https://storage.googleapis.com/keystone-media-dev/support/tickets/cmr928qjc000002s6nh2ufmo2/<generated-file-name>",
+      "contentType": "image/jpeg",
       "method": "PUT",
       "headers": {
-        "Content-Type": "image/jpeg"
+        "Content-Type": "image/jpeg",
+        "x-goog-content-length-range": "1,15728640",
+        "x-goog-if-generation-match": "0"
+      },
+      "expiresAt": "2026-07-06T10:27:32.197Z"
+    },
+    {
+      "fileName": "issue-clip.mp4",
+      "objectName": "support/tickets/cmr928qjc000002s6nh2ufmo2/<generated-video-name>",
+      "uploadUrl": "<signed_video_upload_url>",
+      "publicUrl": "https://storage.googleapis.com/keystone-media-dev/support/tickets/cmr928qjc000002s6nh2ufmo2/<generated-video-name>",
+      "contentType": "video/mp4",
+      "method": "PUT",
+      "headers": {
+        "Content-Type": "video/mp4",
+        "x-goog-content-length-range": "1,52428800",
+        "x-goog-if-generation-match": "0"
       },
       "expiresAt": "2026-07-06T10:27:32.197Z"
     }
@@ -89,12 +113,14 @@ Response:
 }
 ```
 
-Upload the file:
+Upload each file with all returned `headers`:
 
 ```bash
-curl -X PUT "<signed_upload_url>" \
-  -H "Content-Type: image/jpeg" \
-  --data-binary "@damaged-package.jpg"
+curl -X PUT "<signed_video_upload_url>" \
+  -H "Content-Type: video/mp4" \
+  -H "x-goog-content-length-range: 1,52428800" \
+  -H "x-goog-if-generation-match: 0" \
+  --data-binary "@issue-clip.mp4"
 ```
 
 ## Create support ticket
@@ -104,7 +130,7 @@ curl -X PUT "<signed_upload_url>" \
 | `topic` | Yes | 2 to 120 characters |
 | `detail` | Yes | 5 to 5,000 characters |
 | `orderId` | No | The order `id` (not the `KS-` order number) of an order that belongs to this customer |
-| `imageUrls` | No | Up to 5 `publicUrl` values from the upload flow |
+| `imageUrls` | No | Up to 5 `publicUrl` values from `POST /support/uploads/signed-urls` (images up to 15 MB or videos up to 50 MB) |
 
 | Method | Endpoint | Auth |
 | --- | --- | --- |
@@ -122,7 +148,8 @@ curl -X POST https://dev-api.keystonecommerce.in/api/v1/support/tickets \
     "detail": "The package arrived damaged.",
     "orderId": "cmr928rlh000702s6a4yh7rls",
     "imageUrls": [
-      "https://cdn.example.com/support/damaged-package.jpg"
+      "https://storage.googleapis.com/keystone-media-dev/support/tickets/cmr928qjc000002s6nh2ufmo2/damaged-package.jpg",
+      "https://storage.googleapis.com/keystone-media-dev/support/tickets/cmr928qjc000002s6nh2ufmo2/issue-clip.mp4"
     ]
   }'
 ```
@@ -140,7 +167,8 @@ Response:
     "topic": "Delivery issue",
     "detail": "The package arrived damaged.",
     "imageUrls": [
-      "https://cdn.example.com/support/damaged-package.jpg"
+      "https://storage.googleapis.com/keystone-media-dev/support/tickets/cmr928qjc000002s6nh2ufmo2/damaged-package.jpg",
+      "https://storage.googleapis.com/keystone-media-dev/support/tickets/cmr928qjc000002s6nh2ufmo2/issue-clip.mp4"
     ],
     "status": "OPEN"
   }
