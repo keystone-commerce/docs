@@ -23,6 +23,7 @@
           "catalog",
           "customers",
           "orders-payments",
+          "webhooks",
           "wallet",
           "returns-support",
           "errors"

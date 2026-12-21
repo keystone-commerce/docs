@@ -25,6 +25,7 @@ mint dev
 - `catalog.mdx` covers categories, products, and search.
 - `customers.mdx` covers profile and address APIs.
 - `orders-payments.mdx` covers checkout and payment initiation.
+- `webhooks.mdx` covers order notifications, payloads, and retries.
 - `wallet.mdx` covers wallet quote and wallet summary APIs.
 - `returns-support.mdx` covers support tickets, evidence uploads, and returns.
 - `errors.mdx` covers common error responses.

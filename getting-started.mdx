@@ -12,6 +12,8 @@ Use the dev API while building and testing your integration.
 https://dev-api.keystonecommerce.in/api/v1
 ```
 
+To receive order changes on your server, [set up order webhooks](/webhooks).
+
 ## Response envelope
 
 Successful responses use a consistent envelope. The envelope `statusCode` is always `200`, whatever the HTTP status. Successful requests return HTTP `200`, `201` or `204`, and most `POST` requests return `201` even when they create nothing. Treat any `2xx` status as success and read the result from `data`.

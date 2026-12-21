@@ -1,0 +1,133 @@
+---
+title: "Order Webhooks"
+description: "Receive order, payment, exchange, and refund updates on your server."
+---
+
+<Note>
+Available on dev for enabled partners. Confirm production access with Keystone.
+</Note>
+
+## Set up your endpoint
+
+1. Register a public HTTPS URL with Keystone for each environment. Confirm the format and order ID field.
+2. Verify `x-webhook-secret` (or your configured header) against your shared secret.
+3. Save or queue the JSON `POST`, then return `2xx` within the timeout (default 10 seconds).
+
+| Header | How to use it |
+| --- | --- |
+| `x-keystone-event` | Process `order.status`. Acknowledge `webhook.test` without changing orders. |
+| `x-keystone-delivery-id` | Deduplicate retries and replays by this ID. |
+| `x-keystone-delivery-sequence` | Keep the highest sequence per endpoint and order. Ignore older updates. |
+
+Keystone sends the latest state. Unchanged or short-lived intermediate states may be skipped.
+
+## Match the original order
+
+Match **`orderId` + `lineItemId`** to the original [order](/orders-payments#retrieve-order) (`data.id` + `data.items[].id`), including exchanges and refunds.
+
+If configured, `orderId` uses `orderNumber` or `partnerOrderRef` instead. A missing partner reference falls back to `data.id`.
+
+## Payload formats
+
+Each endpoint receives one format, without a `data` wrapper.
+
+<Tabs>
+  <Tab title="Item status">
+    An exchange shipped for one item. The original order stays delivered.
+
+    ```json
+    {
+      "orderId": "ord_123",
+      "orderStatus": "DELIVERED",
+      "items": [
+        { "lineItemId": "item_1", "status": "EXCHANGE_SHIPPED" },
+        { "lineItemId": "item_2", "status": "ORDER_DELIVERED" }
+      ]
+    }
+    ```
+  </Tab>
+  <Tab title="Keystone V1">
+    `orderStatus` uses the [Order Details values](/orders-payments#order-status). Read `returnStatus` separately for [returns](/returns-support#return-statuses).
+
+    ```json
+    {
+      "event": "order.status",
+      "occurredAt": "2026-12-21T07:55:00.000Z",
+      "orderId": "ord_123",
+      "orderNumber": "KS-20261221-1234567890",
+      "partnerOrderRef": null,
+      "orderStatus": "DELIVERED",
+      "fulfillmentOutcome": "DELIVERED",
+      "items": [
+        {
+          "lineItemId": "item_1",
+          "sku": "HELMET-M",
+          "quantity": 1,
+          "status": "DELIVERED",
+          "cancelled": false,
+          "returnStatus": "APPROVED",
+          "replacementOrderId": "ord_456"
+        }
+      ]
+    }
+    ```
+
+    Line statuses are `PENDING`, `CONFIRMED`, `PACKED`, `SHIPPED`, `OUT_FOR_DELIVERY`, `DELIVERED`, and `CANCELLED`.
+  </Tab>
+</Tabs>
+
+## Order and payment statuses
+
+**The tables below apply to the item status format.** The mapping shows a single shipment. Check each line for split orders.
+
+| [Order Details](/orders-payments#order-status) | Webhook `orderStatus` | Webhook `items[].status` |
+| --- | --- | --- |
+| `PENDING_PAYMENT` or `PLACED` | `PENDING` | `ORDER_PENDING` |
+| `PENDING_PAYMENT` with payment `FAILED` | `PENDING` | `PAYMENT_FAILED` |
+| `PENDING_PAYMENT` with payment `USER_DROPPED` | `PENDING` | `PAYMENT_DROPPED` |
+| `CONFIRMED` | `CONFIRMED` | `ORDER_CONFIRMED` |
+| `PACKED` | `CONFIRMED` | `ORDER_PACKED` |
+| `SHIPPED` | `CONFIRMED` | `ORDER_SHIPPED` |
+| `OUT_FOR_DELIVERY` | `CONFIRMED` | `ORDER_OUT_FOR_DELIVERY` |
+| `DELIVERED` or `PICKED_UP` | `DELIVERED` | `ORDER_DELIVERED` |
+| `CANCELLED` without a refund | `CANCELLED` | `ORDER_CANCELED` |
+
+- [Abandon checkout](/orders-payments#abandon-payment) if the customer exits unpaid. [Retry](/orders-payments#initiate-payment) a failed or dropped payment on the same order with a fresh key.
+- `PARTIALLY_DELIVERED` means some active units have arrived. Track each line separately.
+- `READY_FOR_PICKUP` maps to `ORDER_PACKED` at a store or `ORDER_SHIPPED` at a hub.
+
+## Exchanges
+
+| Action | Item status |
+| --- | --- |
+| [Request a replacement](/returns-support#request-a-size-or-variant-exchange) | `EXCHANGE_REQUESTED` |
+| Request rejected | `EXCHANGE_PENDING` |
+| Request approved | `EXCHANGE_CONFIRMED` |
+| Original item received back before packing | `EXCHANGE_RETURNED` |
+| Replacement packed or shipped | `EXCHANGE_PACKED`, `EXCHANGE_SHIPPED` |
+| Replacement out for delivery or delivered | `EXCHANGE_OUT_FOR_DELIVERY`, `EXCHANGE_DELIVERED` |
+| Replacement cancelled | `EXCHANGE_CANCELED` |
+
+After rejection, [submit a new request](/returns-support#retry-a-rejected-exchange) if eligible. `EXCHANGE_PICKUP_PENDING` and `EXCHANGE_PICKUP_INITIATED` are reserved.
+
+<Tip>
+On dev, update the **replacement shipment** in the simulator. Match the webhook using the **original IDs**.
+</Tip>
+
+## Refunds
+
+Refund updates start when Keystone approves a [refund request](/returns-support#create-return-request) or cancels a refundable item.
+
+| Item status | Meaning |
+| --- | --- |
+| `REFUND_INITIATED` | Refund approved or awaiting processing. Check the [return](/returns-support#retrieve-return) for `REFUND_FAILED`. |
+| `REFUND_PROCESSED` | The provider accepted the refund. Settlement is pending. |
+| `REFUND_COMPLETED` | Refund completed. |
+
+Fast refunds can skip `REFUND_PROCESSED`. The original order can stay `DELIVERED`.
+
+## Delivery and retries
+
+Network errors, timeouts, `408`, `429`, and `5xx` trigger retries with increasing delays (five attempts total). Redirects and other `4xx` stop delivery. Newer snapshots supersede older ones.
+
+Search **Webhooks → Delivery Log** by original order ID. Replay the latest eligible delivery or share its ID with support.

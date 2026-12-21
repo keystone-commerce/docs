@@ -5,7 +5,7 @@ noindex: true
 
 ## Poll for changes
 
-Until webhooks are live, poll this endpoint to get every order that changed since your last poll.
+Poll this endpoint for orders that changed since your last poll.
 
 | Method | Endpoint |
 | --- | --- |
@@ -56,11 +56,4 @@ Changes from the last few seconds appear on the next poll.
 
 ## Webhooks
 
-Webhooks are planned and not live yet. Once they are live, we will call your endpoint when an order changes, for example when it ships, goes out for delivery, is delivered, is cancelled or is returned to us. Polling keeps working after that.
-
-To set them up, send us:
-
-- Your webhook URL for sandbox and for production.
-- How we should authenticate to your endpoint, for example a shared secret or a signature header.
-- The payload structure you expect, and the response you send for success.
-- How you want failed deliveries retried.
+Keep polling until Keystone confirms [order webhooks](/webhooks) are enabled for your account. Ask to use `partnerOrderRef` as the webhook order identifier.
