@@ -103,31 +103,44 @@ Each endpoint receives one format, without a `data` wrapper.
 | [Request a replacement](/returns-support#request-a-size-or-variant-exchange) | `EXCHANGE_REQUESTED` |
 | Request rejected | `EXCHANGE_PENDING` |
 | Request approved | `EXCHANGE_CONFIRMED` |
-| Original item received back before packing | `EXCHANGE_RETURNED` |
+| Courier booked to collect the original item | `EXCHANGE_PICKUP_INITIATED` |
+| Courier picked up the original item | `EXCHANGE_RETURNED` |
 | Replacement packed or shipped | `EXCHANGE_PACKED`, `EXCHANGE_SHIPPED` |
 | Replacement out for delivery or delivered | `EXCHANGE_OUT_FOR_DELIVERY`, `EXCHANGE_DELIVERED` |
 | Replacement cancelled | `EXCHANGE_CANCELED` |
 
-After rejection, [submit a new request](/returns-support#retry-a-rejected-exchange) if eligible. `EXCHANGE_PICKUP_PENDING` and `EXCHANGE_PICKUP_INITIATED` are reserved.
+After rejection, [submit a new request](/returns-support#retry-a-rejected-exchange) if eligible. `EXCHANGE_PICKUP_PENDING` is reserved. Keystone ships the replacement only after the courier collects the original item, so replacement statuses follow `EXCHANGE_RETURNED`.
 
 <Tip>
 On dev, update the **replacement shipment** in the simulator. Match the webhook using the **original IDs**.
 </Tip>
 
-## Refunds
+## Returns and refunds
 
-Refund updates start when Keystone approves a [refund request](/returns-support#create-return-request) or cancels a refundable item.
+A returned item stays in the original order. `RETURN_*` follows the item and `REFUND_*` follows the money.
 
 | Item status | Meaning |
 | --- | --- |
-| `REFUND_INITIATED` | Refund approved or awaiting processing. Check the [return](/returns-support#retrieve-return) for `REFUND_FAILED`. |
+| `RETURN_REQUESTED` | The customer asked to return the item. |
+| `RETURN_REJECTED` | Keystone rejected the return. The customer can ask again if the item is still eligible. |
+| `RETURN_CONFIRMED` | Keystone approved the return. |
+| `RETURN_PICKUP_INITIATED` | A courier is booked to collect the item. |
+| `RETURN_PICKED_UP` | The courier collected the item. |
+| `RETURN_RECEIVED` | The item reached our warehouse and passed the check. |
+| `REFUND_INITIATED` | The refund was sent, or is waiting to be confirmed or retried. |
 | `REFUND_PROCESSED` | The provider accepted the refund. Settlement is pending. |
-| `REFUND_COMPLETED` | Refund completed. |
+| `REFUND_COMPLETED` | The money reached the customer, to the original payment method or as Wallet Cash. |
+| `REFUND_FAILED` | The refund attempt failed. Keystone retries or resolves it and then sends `REFUND_INITIATED` again. |
 
-Fast refunds can skip `REFUND_PROCESSED`. The original order can stay `DELIVERED`.
+- Keystone refunds a returned item only after `RETURN_RECEIVED`. Read the courier and AWB from the [return](/returns-support#return-pickup).
+- A return with no money owed, such as Reward Points only or closed without a refund, stays at its last `RETURN_*` status.
+- A cancelled item that was paid for uses the same `REFUND_*` statuses instead of `ORDER_CANCELED`.
+- Steps that happen together can arrive as one update, and fast refunds can skip `REFUND_PROCESSED`. The original order stays `DELIVERED`.
 
 ## Delivery and retries
 
-Network errors, timeouts, `408`, `429`, and `5xx` trigger retries with increasing delays (five attempts total). Redirects and other `4xx` stop delivery. Newer snapshots supersede older ones.
+Network errors, timeouts, `408`, `429`, and `5xx` are retried with growing, randomised delays for about 24 hours (12 attempts). Keystone waits at least as long as a `Retry-After` header on `429` or `503`. Redirects and other `4xx` stop delivery. Newer snapshots supersede older ones.
 
-Search **Webhooks → Delivery Log** by original order ID. Replay the latest eligible delivery or share its ID with support.
+If an update is missed, Keystone re-sends the order's latest state within the hour.
+
+Search **Webhooks → Delivery Log** by original order ID. Replay the latest eligible delivery or share its ID with support. **Send test** without an order sends a `webhook.test` sample (`orderId: sample_order`); with an order it re-sends that order's current state as a normal `order.status` update.
