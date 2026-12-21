@@ -437,7 +437,7 @@ Resolutions a customer can request:
 | `REPLACEMENT` | Request a same-variant replacement or a size/variant exchange using `items[].replacementVariantId` |
 | `KEEP_ITEM_WALLET_CREDIT` | Keep item and request damage credit |
 
-For approved refunds, follow the [refund webhooks](/webhooks#refunds). For mixed-tender orders, approved returns restore the applicable Reward Points and Wallet Cash. Any remaining original-payment amount is refunded through the payment provider when `ORIGINAL_PAYMENT_REFUND` is selected.
+Follow each return through the [return webhooks](/webhooks#returns-and-refunds). For mixed-tender orders, approved returns restore the applicable Reward Points and Wallet Cash. Any remaining original-payment amount is refunded through the payment provider when `ORIGINAL_PAYMENT_REFUND` is selected.
 
 | Method | Endpoint | Auth |
 | --- | --- | --- |
@@ -567,6 +567,26 @@ Response item fields for an exchange:
 ## Retry a rejected exchange
 
 Rejection closes the request and releases its quantity. Within the return window, check [exchange options](#get-exchange-options) and [submit a new request](#create-return-request) with the original `orderId` and `orderItemId`. See [exchange webhooks](/webhooks#exchanges).
+
+## Return pickup
+
+After approval, Keystone books a courier to collect the item from the customer's delivery address.
+
+- **Refunds:** Keystone refunds only after the item reaches our warehouse and passes a check.
+- **Exchanges:** Keystone ships the replacement once the courier collects the original item.
+- `WALLET_CREDIT` returns are credited at approval. `KEEP_ITEM_WALLET_CREDIT` returns have no pickup.
+
+The [return](#retrieve-return) shows the pickup:
+
+| Field | Meaning |
+| --- | --- |
+| `pickupProvider` | Courier collecting the item: `DTDC`, `SHADOWFAX`, or `ITHINK`. `null` before booking |
+| `pickupAwb` | Courier tracking number for the pickup, when known |
+| `pickupInitiatedAt` | When the pickup was booked |
+| `pickupCollectedAt` | When the courier collected the item |
+| `goodsReceivedAt` | When the item reached our warehouse and passed the check |
+
+Follow the same progress through [webhooks](/webhooks#returns-and-refunds).
 
 ## List returns
 
