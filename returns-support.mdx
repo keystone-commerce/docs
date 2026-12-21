@@ -19,7 +19,7 @@ x-partner-id: <partner_id>
 
 </CodeGroup>
 
-Examples on this page use a Customer access token. With the Partner API key and External user ID method, replace the `Authorization` and `x-partner-id` headers with `x-api-key` and `x-external-user-id`.
+Most examples use a Customer access token. With the Partner API key and External user ID method, replace the `Authorization` and `x-partner-id` headers with `x-api-key` and `x-external-user-id`.
 
 ## Evidence upload flow
 
@@ -388,9 +388,32 @@ Response:
 }
 ```
 
+## COD refund methods
+
+For a cash-on-delivery refund to UPI or a bank account, save a method and pass its `id` as `refundMethodId` in the [return request](#create-return-request).
+
+| Method | Endpoint | Action |
+| --- | --- | --- |
+| `GET` | `/users/me/refund-methods` | List saved methods |
+| `POST` | `/users/me/refund-methods` | Save a method (up to five per customer) |
+| `PATCH` | `/users/me/refund-methods/{id}/default` | Set the default |
+| `DELETE` | `/users/me/refund-methods/{id}` | Remove a method |
+
+<Accordion title="Save a UPI ID or bank account">
+  ```bash
+  curl https://dev-api.keystonecommerce.in/api/v1/users/me/refund-methods \
+    -H "x-api-key: <api_key>" \
+    -H "x-external-user-id: <external_user_id>" \
+    -H "Content-Type: application/json" \
+    -d '{"type":"UPI","upiId":"name@bank"}'
+  ```
+
+  For a bank account, set `type` to `BANK_ACCOUNT` and replace `upiId` with `accountHolderName`, `accountNumber` (9 to 18 digits as a string), and `ifsc`. Use `data.id` from the response.
+</Accordion>
+
 ## Create return request
 
-Returns require a delivered order or delivered shipment. A prepaid order must also be paid; a COD order qualifies once the parcel is delivered and its COD is collected. On multi-parcel orders, items in a delivered shipment can be returned without waiting for other shipments; undelivered items return `400`. Each requested quantity must not exceed the item's remaining returnable quantity.
+Check `data.returnSummary.canRequest`, `returnBy`, and `items[].returnableQuantity` in [Order Details](/orders-payments#retrieve-order). Paid, delivered items qualify even if other parcels are in transit. COD requires collection. Replacement orders cannot be returned.
 
 | Field | Required | Rules |
 | --- | --- | --- |
@@ -398,6 +421,7 @@ Returns require a delivered order or delivered shipment. A prepaid order must al
 | `reason` | Yes | 2 to 120 characters |
 | `detail` | Yes | 5 to 5,000 characters |
 | `requestedResolution` | No | One of the resolutions below. Default `ORIGINAL_PAYMENT_REFUND` |
+| `refundMethodId` | For `BANK_TRANSFER` only | Required [saved refund method ID](#cod-refund-methods) |
 | `items` | Yes | 1 to 50 items, each with `orderItemId`, `quantity` (1 to 9,999), optional `reason` (up to 500 characters), and optional `replacementVariantId` (1 to 64 characters, `REPLACEMENT` only) |
 | `imageUrls` | No | Up to 5 `publicUrl` values from `POST /returns/uploads/signed-urls` (images up to 15 MB or videos up to 50 MB) |
 
@@ -408,11 +432,12 @@ Resolutions a customer can request:
 | Resolution | Meaning |
 | --- | --- |
 | `ORIGINAL_PAYMENT_REFUND` | Refund to original payment method |
+| `BANK_TRANSFER` | Refund a COD payment to a saved UPI ID or bank account |
 | `WALLET_CREDIT` | Credit the customer wallet |
 | `REPLACEMENT` | Request a same-variant replacement or a size/variant exchange using `items[].replacementVariantId` |
 | `KEEP_ITEM_WALLET_CREDIT` | Keep item and request damage credit |
 
-For mixed-tender orders, approved returns restore the applicable Reward Points and Wallet Cash. Any remaining original-payment amount is refunded through the payment provider when `ORIGINAL_PAYMENT_REFUND` is selected.
+For approved refunds, follow the [refund webhooks](/webhooks#refunds). For mixed-tender orders, approved returns restore the applicable Reward Points and Wallet Cash. Any remaining original-payment amount is refunded through the payment provider when `ORIGINAL_PAYMENT_REFUND` is selected.
 
 | Method | Endpoint | Auth |
 | --- | --- | --- |
@@ -482,7 +507,7 @@ Exchange rules:
 
 - `replacementVariantId` is only allowed when `requestedResolution` is `REPLACEMENT`.
 - The target variant must belong to the same product, be active, have the same selling price on your storefront, and be fulfilled by Keystone.
-- You can exchange partial quantities or mix exchanged and same-variant lines in one request.
+- You can exchange partial quantities or mix variants in one request. Store pickup orders do not support exchanges.
 - When approved, Keystone reserves and ships the chosen replacement variant while tracking order-status webhooks under the original `lineItemId`. Returning the original item restocks the originally ordered variant.
 
 Request:
@@ -539,6 +564,10 @@ Response item fields for an exchange:
 }
 ```
 
+## Retry a rejected exchange
+
+Rejection closes the request and releases its quantity. Within the return window, check [exchange options](#get-exchange-options) and [submit a new request](#create-return-request) with the original `orderId` and `orderItemId`. See [exchange webhooks](/webhooks#exchanges).
+
 ## List returns
 
 | Method | Endpoint | Auth |
@@ -554,7 +583,7 @@ Query parameters:
 | `status` | return status | No | Filter by status |
 | `resolution` | return resolution | No | Filter by the final `resolution` set when Keystone reviews the return. It is `null` until then, so this does not filter by `requestedResolution`. Final values can also be `NO_REFUND` or `OTHER`. |
 
-Return statuses:
+### Return statuses
 
 ```text
 REQUESTED

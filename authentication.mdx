@@ -115,7 +115,9 @@ This method is supported on these endpoints:
 | --- | --- |
 | Profile | `/users/me`, `/users/me/terms-acceptance` |
 | Addresses | `/users/me/addresses` |
-| Orders | `/orders`, including checkout quotes, coupons, and invoices |
+| Orders | `/orders`, including quotes, coupons, invoices, and [shipping address updates](/orders-payments#update-shipping-address) |
+| Hubs | `/hubs/availability`, `/hubs/cities`, `/hubs`, `/orders/hub-quote` |
+| Refund methods | [`/users/me/refund-methods`](/returns-support#cod-refund-methods) |
 | Shipping | `/shipping/serviceability` |
 | Wallet | `/wallet`, `/wallet/quote` |
 | Payments | `/payments/orders/{orderId}/initiate`, `/payments/orders/{orderId}/abandon` |
@@ -123,7 +125,7 @@ This method is supported on these endpoints:
 | Support | `/support/tickets`, `/support/uploads/signed-urls` |
 | Returns | `/returns`, `/returns/orders/{orderId}/exchange-options`, `/returns/uploads/signed-urls` |
 
-Referrals and promotion redemption do not support this method. Use a Customer access token for those endpoints.
+Use a Customer access token for [cancellations](/orders-payments#cancel-items-or-a-shipment), referrals, and promotion redemption. [Order webhooks](/webhooks) use a separate shared secret.
 
 ### Errors
 

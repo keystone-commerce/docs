@@ -3,7 +3,7 @@ title: "Orders and Payments"
 description: "Delivery, checkout, order history, and payments"
 ---
 
-Order and payment endpoints accept either customer authentication method described in [Authentication](/authentication).
+Use either [customer authentication method](/authentication) except for [cancellations](#cancel-items-or-a-shipment), which require a Customer access token.
 
 <CodeGroup>
 
@@ -19,7 +19,7 @@ x-partner-id: <partner_id>
 
 </CodeGroup>
 
-Examples on this page use a Customer access token. With the Partner API key and External user ID method, replace the `Authorization` and `x-partner-id` headers with `x-api-key` and `x-external-user-id`.
+Most examples use a Customer access token. For server requests, replace `Authorization` and `x-partner-id` with `x-api-key` and `x-external-user-id` where supported.
 
 Send `x-idempotency-key` when creating an order or initiating a payment, and reuse a key only to retry the same request.
 
@@ -27,7 +27,7 @@ Send `x-idempotency-key` when creating an order or initiating a payment, and reu
 - **Payments:** while a payment session is active, initiating again returns that same session, whatever the key or body. Once the attempt has ended (for example after abandon), reusing its key returns `409` `Payment attempt idempotency key has already been used`, so send a new key for each new attempt.
 
 <Note>
-`{orderId}` in every endpoint on this page accepts either the order `id` (for example `cmr928rlh000702s6a4yh7rls`) or the `orderNumber` (for example `KS-20260706-8DEACA50C6`). Both are returned by [Create order](#create-order), so you can store just the `orderNumber`.
+`{orderId}` in every endpoint on this page accepts either the order `id` (for example `cmr928rlh000702s6a4yh7rls`) or the `orderNumber` (for example `KS-20260706-8DEACA50C6`). Store the original `id` and `items[].id` for [webhooks](/webhooks#match-the-original-order) and [returns](/returns-support#create-return-request).
 </Note>
 
 ## Check shipment split
@@ -393,6 +393,32 @@ When you send `items`, Keystone prices the cart from its catalog and returns tha
 
 A coupon that is invalid, expired, fully used, or not applicable to the cart returns `400` with the reason in `message`.
 
+## Pickup and hub delivery
+
+| `fulfillmentType` | `paymentMode` | Destination |
+| --- | --- | --- |
+| `DELIVERY` (default) | `PREPAID` or `COD` | `shippingAddress` |
+| `STORE_PICKUP` | `PREPAID` or `PAY_AT_PICKUP` | Configured store |
+| `PARTNER_HUB` | `PREPAID` or `HUB_PAY_LATER` | `hubId` |
+
+Keystone must enable pickup or hub delivery for your account. Omit `shippingAddress` and use `STANDARD` delivery for both.
+
+<Accordion title="Choose a hub and check payment options">
+  1. Check `GET /hubs/availability` for `enabled` and `payAtHubEnabled`.
+  2. List cities and areas with `GET /hubs/cities`. Use `GET /hubs` with optional `city` and `area` filters to select a hub.
+  3. Check the cart and payable amount with `POST /orders/hub-quote`.
+
+  ```bash
+  curl https://dev-api.keystonecommerce.in/api/v1/orders/hub-quote \
+    -H "x-api-key: <api_key>" \
+    -H "x-external-user-id: <external_user_id>" \
+    -H "Content-Type: application/json" \
+    -d '{"hubId":"hub_123","items":[{"productId":"prod_123","quantity":1}],"payableAmount":499}'
+  ```
+
+  Check `data.available` before checkout. Offer `HUB_PAY_LATER` only when `data.payAtHub.available` is true. Each has a `reasons` array for refusals.
+</Accordion>
+
 ## Create order
 
 | Method | Endpoint | Auth |
@@ -408,8 +434,7 @@ Rules:
 - `alternatePhone`, when sent, must be 10 digits.
 - `paymentReturnUrl`, when sent, must be an absolute URL.
 - `couponCode` is optional. Check it first with `POST /orders/coupon-quote`.
-- `shippingAddress.landmark` is required.
-- `paymentMode` accepts `PREPAID` or `COD`. Default `PREPAID`.
+- For home delivery, include `shippingAddress.landmark`. Choose `PREPAID` (default) or `COD`. See [pickup and hub delivery](#pickup-and-hub-delivery) for other options.
 - `deliveryMethod` accepts `STANDARD` or `EXPRESS`. Default `STANDARD`.
 - `useRewardPoints: true` applies eligible Reward Points. Default `false`.
 - `useWalletCash: true` applies available Wallet Cash. Default `false`.
@@ -515,7 +540,7 @@ Query parameters:
 | --- | --- | --- | --- |
 | `page` | number | No | Default `1` |
 | `limit` | number | No | Default `20`, max `100` |
-| `status` | `PENDING_PAYMENT`, `PLACED`, `CONFIRMED`, `PACKED`, `SHIPPED`, `OUT_FOR_DELIVERY`, `DELIVERED`, `CANCELLED` | No | Filter by status |
+| `status` | Any [order status](#order-status) | No | Filter by status |
 
 Request:
 
@@ -548,7 +573,21 @@ Response:
 }
 ```
 
+## Update shipping address
+
+When `data.canChangeShippingAddress` is true, send the full address to `PATCH /orders/{orderId}/shipping-address`. The new address must be serviceable and in the original state. Refresh the order on `409`.
+
+```bash
+curl -X PATCH https://dev-api.keystonecommerce.in/api/v1/orders/cmr928rlh000702s6a4yh7rls/shipping-address \
+  -H "x-api-key: <api_key>" \
+  -H "x-external-user-id: <external_user_id>" \
+  -H "Content-Type: application/json" \
+  -d '{"shippingAddress":{"label":"Home","line1":"12 Park Road","landmark":"Central Park","city":"Mumbai","state":"Maharashtra","pincode":"400001"}}'
+```
+
 ## Retrieve order
+
+Read `data.status` for [order progress](#order-status) and `data.payment.status` for the [payment attempt](#payment-statuses). [Order webhooks](/webhooks) report changes to your server.
 
 | Method | Endpoint | Auth |
 | --- | --- | --- |
@@ -595,7 +634,7 @@ Response:
 
 ## Track an order
 
-Tracking comes back in the same [Retrieve order](#retrieve-order) response. [List orders](#list-orders) returns the same fields for each order, so you can refresh many orders in one call.
+Tracking comes back in the same [Retrieve order](#retrieve-order) response. [List orders](#list-orders) returns tracking fields for each order. Use Order Details for return eligibility and address changes.
 
 | Method | Endpoint | Auth |
 | --- | --- | --- |
@@ -707,7 +746,7 @@ Use the order `status` for the main progress bar.
 | `OUT_FOR_DELIVERY` | Out for delivery today |
 | `DELIVERED` | Delivered |
 | `CANCELLED` | Cancelled, or returned to us by the courier |
-| `READY_FOR_PICKUP`, `PICKED_UP` | Store pickup orders only |
+| `READY_FOR_PICKUP`, `PICKED_UP` | Ready for collection or collected |
 
 ### Multiple shipments and partial delivery
 
@@ -724,7 +763,7 @@ An order can ship in multiple parcels (`fulfillments[]`) that move and deliver i
 | `SHIPPED` | All active parcels have shipped; none delivered yet |
 | `PARTIALLY_DELIVERED` | At least one parcel is delivered; others are still in progress |
 | `DELIVERED` | Every parcel is delivered |
-| `COMPLETED_WITH_EXCEPTIONS` | All parcels are terminal, with at least one delivered and one cancelled or returned |
+| `COMPLETED_WITH_EXCEPTIONS` | All parcels are terminal, with at least one cancelled or returned |
 
 Example `GET /orders/KS-20261210-AAAA58C324` when Shipment 2 is delivered and Shipment 1 is still preparing (shortened to relevant fields):
 
@@ -1183,7 +1222,7 @@ When all remaining active shipments are already delivered, cancelling the last u
 
 ## Initiate payment
 
-Order creation initiates payment automatically. Call this endpoint if you need to retry or refresh a provider session for an existing prepaid `PENDING_PAYMENT` order.
+Prepaid checkout starts payment automatically. After `FAILED` or `USER_DROPPED`, retry on the original `PENDING_PAYMENT` order with a new `x-idempotency-key`. After the 2-minute grace period, a retry depends on availability.
 
 | Method | Endpoint | Auth |
 | --- | --- | --- |
@@ -1237,7 +1276,7 @@ Use `clientAction.type` and `clientAction.payload` to open the configured paymen
 
 ## Abandon payment
 
-Call this endpoint when the customer closes an active provider checkout. The payment moves to `USER_DROPPED` and can be retried with [Initiate payment](#initiate-payment) during the 2-minute grace period. A retry sent within a few seconds of abandoning can return `409` `The previous payment session is still closing. Please retry shortly.`; wait a few seconds and retry.
+Call this when the customer exits an unpaid checkout. An active attempt moves to `USER_DROPPED`. If [retrying](#initiate-payment) returns `409` because the previous session is closing, wait a few seconds and try again.
 
 | Method | Endpoint | Auth |
 | --- | --- | --- |
@@ -1264,7 +1303,9 @@ Response:
 }
 ```
 
-Payment statuses:
+## Payment statuses
+
+A failed or abandoned payment leaves the order open. See [webhook status mapping](/webhooks#order-and-payment-statuses).
 
 | Status | Meaning |
 | --- | --- |
