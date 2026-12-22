@@ -23,7 +23,7 @@ Keystone sends the latest state. Unchanged or short-lived intermediate states ma
 
 ## Match the original order
 
-Match **`orderId` + `lineItemId`** to the original [order](/orders-payments#retrieve-order) (`data.id` + `data.items[].id`), including exchanges and refunds.
+Match **`orderId` + `lineItemId`** to the original [order](/orders-payments#retrieve-order) (`data.id` + `data.items[].id`), including exchanges and refunds. In the item status format, an entry with an `exchangeId` is [an exchange of that item](#exchanges).
 
 If configured, `orderId` uses `orderNumber` or `partnerOrderRef` instead. A missing partner reference falls back to `data.id`.
 
@@ -33,14 +33,15 @@ Each endpoint receives one format, without a `data` wrapper.
 
 <Tabs>
   <Tab title="Item status">
-    An exchange shipped for one item. The original order stays delivered.
+    An exchange shipped for one item. The item itself stays delivered, and the exchange has its own entry.
 
     ```json
     {
       "orderId": "ord_123",
       "orderStatus": "DELIVERED",
       "items": [
-        { "lineItemId": "item_1", "status": "EXCHANGE_SHIPPED" },
+        { "lineItemId": "item_1", "status": "ORDER_DELIVERED" },
+        { "lineItemId": "item_1", "status": "EXCHANGE_SHIPPED", "exchangeId": "ret_789" },
         { "lineItemId": "item_2", "status": "ORDER_DELIVERED" }
       ]
     }
@@ -98,7 +99,16 @@ Each endpoint receives one format, without a `data` wrapper.
 
 ## Exchanges
 
-| Action | Item status |
+Keep each exchange as its own order on your side.
+
+| Entry in `items[]` | What it is | What to do |
+| --- | --- | --- |
+| Without `exchangeId` | The item itself. Every item has exactly one. | Save its status on the item. |
+| With `exchangeId` | One exchange of that item | Find your exchange order by `exchangeId` + `lineItemId`. Create it if it is new, then save its status. |
+
+`exchangeId` is the `id` returned by [Create return request](/returns-support#create-return-request). Items exchanged in one request share it. An item has several when the customer asks again after a rejection, or exchanges two units separately. Finished exchanges stay in later updates.
+
+| Action | Exchange status |
 | --- | --- |
 | [Request a replacement](/returns-support#request-a-size-or-variant-exchange) | `EXCHANGE_REQUESTED` |
 | Request rejected | `EXCHANGE_PENDING` |
@@ -107,12 +117,12 @@ Each endpoint receives one format, without a `data` wrapper.
 | Courier picked up the original item | `EXCHANGE_RETURNED` |
 | Replacement packed or shipped | `EXCHANGE_PACKED`, `EXCHANGE_SHIPPED` |
 | Replacement out for delivery or delivered | `EXCHANGE_OUT_FOR_DELIVERY`, `EXCHANGE_DELIVERED` |
-| Replacement cancelled | `EXCHANGE_CANCELED` |
+| Replacement cancelled, or the request settled as a refund | `EXCHANGE_CANCELED` |
 
-After rejection, [submit a new request](/returns-support#retry-a-rejected-exchange) if eligible. `EXCHANGE_PICKUP_PENDING` is reserved. Keystone ships the replacement only after the courier collects the original item, so replacement statuses follow `EXCHANGE_RETURNED`.
+After rejection, [submit a new request](/returns-support#retry-a-rejected-exchange) if eligible. It gets a new `exchangeId`. `EXCHANGE_PICKUP_PENDING` is reserved. Keystone ships the replacement only after the courier collects the original item, so replacement statuses follow `EXCHANGE_RETURNED`.
 
 <Tip>
-On dev, update the **replacement shipment** in the simulator. Match the webhook using the **original IDs**.
+On dev, update the **replacement shipment** in the simulator. Match the webhook using the original `orderId` and the `exchangeId`.
 </Tip>
 
 ## Returns and refunds
@@ -132,10 +142,10 @@ A returned item stays in the original order. `RETURN_*` follows the item and `RE
 | `REFUND_COMPLETED` | The money reached the customer, to the original payment method or as Wallet Cash. |
 | `REFUND_FAILED` | The refund attempt failed. Keystone retries or resolves it and then sends `REFUND_INITIATED` again. |
 
-- Keystone refunds a returned item only after `RETURN_RECEIVED`. Read the courier and AWB from the [return](/returns-support#return-pickup).
+- Keystone refunds the original payment only after `RETURN_RECEIVED`. Wallet Cash is credited on approval, so it can go straight to `REFUND_COMPLETED`. Read the courier and AWB from the [return](/returns-support#return-pickup).
 - A return with no money owed, such as Reward Points only or closed without a refund, stays at its last `RETURN_*` status.
 - A cancelled item that was paid for uses the same `REFUND_*` statuses instead of `ORDER_CANCELED`.
-- Steps that happen together can arrive as one update, and fast refunds can skip `REFUND_PROCESSED`. The original order stays `DELIVERED`.
+- Steps that happen together can arrive as one update, and fast refunds can skip `REFUND_INITIATED` and `REFUND_PROCESSED`. The original order stays `DELIVERED`.
 
 ## Delivery and retries
 
