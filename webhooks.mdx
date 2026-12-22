@@ -111,13 +111,13 @@ Keep each exchange as its own order on your side.
 | Action | Exchange status |
 | --- | --- |
 | [Request a replacement](/returns-support#request-a-size-or-variant-exchange) | `EXCHANGE_REQUESTED` |
-| Request rejected | `EXCHANGE_PENDING` |
+| Request rejected before approval | `EXCHANGE_PENDING` |
 | Request approved | `EXCHANGE_CONFIRMED` |
 | Courier booked to collect the original item | `EXCHANGE_PICKUP_INITIATED` |
 | Courier picked up the original item | `EXCHANGE_RETURNED` |
 | Replacement packed or shipped | `EXCHANGE_PACKED`, `EXCHANGE_SHIPPED` |
 | Replacement out for delivery or delivered | `EXCHANGE_OUT_FOR_DELIVERY`, `EXCHANGE_DELIVERED` |
-| Replacement cancelled, or the request settled as a refund | `EXCHANGE_CANCELED` |
+| Exchange ended after approval, or settled as a refund | `EXCHANGE_CANCELED` |
 
 After rejection, [submit a new request](/returns-support#retry-a-rejected-exchange) if eligible. It gets a new `exchangeId`. `EXCHANGE_PICKUP_PENDING` is reserved. Keystone ships the replacement only after the courier collects the original item, so replacement statuses follow `EXCHANGE_RETURNED`.
 
