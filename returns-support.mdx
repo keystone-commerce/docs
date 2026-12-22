@@ -508,7 +508,7 @@ Exchange rules:
 - `replacementVariantId` is only allowed when `requestedResolution` is `REPLACEMENT`.
 - The target variant must belong to the same product, be active, have the same selling price on your storefront, and be fulfilled by Keystone.
 - You can exchange partial quantities or mix variants in one request. Store pickup orders do not support exchanges.
-- When approved, Keystone reserves and ships the chosen replacement variant while tracking order-status webhooks under the original `lineItemId`. Returning the original item restocks the originally ordered variant.
+- When approved, Keystone reserves and ships the chosen replacement variant and reports it in [order webhooks](/webhooks#exchanges) under the original `lineItemId`, with this request's `id` as `exchangeId`. Returning the original item restocks the originally ordered variant.
 
 Request:
 
