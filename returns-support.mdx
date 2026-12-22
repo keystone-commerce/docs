@@ -324,9 +324,9 @@ curl -X PUT "<signed_video_upload_url>" \
 
 ## Get exchange options
 
-Use this endpoint before creating a `REPLACEMENT` return to list the size or variant exchanges available for each returnable line of an order.
+Use this endpoint before creating a `REPLACEMENT` return. For each returnable line of an order, `original` is the item the customer bought, to [replace a damaged item](#replace-a-damaged-item), and `options` lists the other sizes or variants they can exchange it for.
 
-Each returned option is an active variant of the same product, listed on this storefront at the same selling price, and fulfilled by Keystone. `availableQuantity` is the most units a single warehouse can ship now. `replacementAvailable` is `false` for orders that cannot be replaced (store pickup, partner-invoiced, replacement orders, undelivered orders, or orders past the return window).
+Each entry in `options` is an active variant of the same product, listed on this storefront at the same selling price, and fulfilled by Keystone. `availableQuantity` is the most units a single warehouse can ship now. `replacementAvailable` is `false` for orders that cannot be replaced (store pickup, partner-invoiced, replacement orders, undelivered orders, or orders past the return window).
 
 | Method | Endpoint | Auth |
 | --- | --- | --- |
@@ -358,6 +358,18 @@ Response:
         "variantName": "M",
         "variantSku": "HLM-M",
         "quantity": 1,
+        "original": {
+          "variantId": "var_helmet_m",
+          "name": "M",
+          "sku": "HLM-M",
+          "image": "https://storage.googleapis.com/keystone-media-dev/products/prod_helmet_01/m.jpg",
+          "options": {
+            "Size": "M"
+          },
+          "sellingPrice": 1019,
+          "availableQuantity": 5,
+          "replaceable": true
+        },
         "options": [
           {
             "variantId": "var_helmet_l",
@@ -387,6 +399,15 @@ Response:
   }
 }
 ```
+
+`original` has the same fields as an option, plus `replaceable`:
+
+| Field | Meaning |
+| --- | --- |
+| `replaceable` | `true` if Keystone can send the same item again. It does not check stock. |
+| `availableQuantity` | Units available now. `0` when `replaceable` is `false`. |
+| `sellingPrice` | Current price on your storefront, or the price paid if you no longer sell the item. |
+| `variantId`, `name` | `null` for products without variants. `options` is then `{}`. |
 
 ## COD refund methods
 
@@ -498,6 +519,22 @@ Response:
   }
 }
 ```
+
+### Replace a damaged item
+
+To send the same item again, set `requestedResolution` to `REPLACEMENT` and omit `replacementVariantId`. Offer this when `original.replaceable` is `true` and `original.availableQuantity` covers the quantity in [exchange options](#get-exchange-options). Stock is checked again on approval.
+
+```json
+{
+  "orderId": "cmr928rlh000702s6a4yh7rls",
+  "reason": "Damaged item",
+  "detail": "The item was damaged on arrival and cannot be used.",
+  "requestedResolution": "REPLACEMENT",
+  "items": [{ "orderItemId": "cmr928rm7000802s6yxjdfaan", "quantity": 1 }]
+}
+```
+
+Track it through [exchange webhooks](/webhooks#exchanges).
 
 ### Request a size or variant exchange
 
